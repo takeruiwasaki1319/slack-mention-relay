@@ -1,0 +1,27 @@
+name: mention-relay
+
+on:
+  schedule:
+    - cron: "*/10 * * * *"
+  workflow_dispatch:
+
+concurrency:
+  group: mention-relay
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  relay:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 relay.py
+        env:
+          SLACK_BOT_TOKEN: ${{ secrets.SLACK_BOT_TOKEN }}
+          WATCH_CHANNELS: ${{ vars.WATCH_CHANNELS }}
+          TARGET_USER: ${{ vars.TARGET_USER }}
+          DEST_CHANNEL: ${{ vars.DEST_CHANNEL }}
+          NOTIFY_USERS: ${{ vars.NOTIFY_USERS }}
