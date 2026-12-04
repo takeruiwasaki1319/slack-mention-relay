@@ -118,9 +118,14 @@ def defuse(text):
 
 
 def excerpt(text):
-    text = defuse(text).strip()
+    # 引用の中にコードブロックがあると表示が崩れるので枠だけ外す
+    text = defuse(text).replace("```", "").strip()
     if len(text) > EXCERPT_MAX:
-        text = text[:EXCERPT_MAX].rstrip() + "…"
+        text = text[:EXCERPT_MAX]
+        # リンク記法 <url|文字> の途中で切れたら、そのリンクの手前まで戻す
+        if text.rfind("<") > text.rfind(">"):
+            text = text[:text.rfind("<")]
+        text = text.rstrip() + "…"
     return "\n".join("> " + line if line.strip() else ">" for line in text.splitlines())
 
 
