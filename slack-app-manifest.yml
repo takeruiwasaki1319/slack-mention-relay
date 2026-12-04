@@ -3,7 +3,7 @@ display_information:
   description: 指定チャンネルでのメンションを別チャンネルへ転送する
 features:
   bot_user:
-    display_name: メンション転送
+    display_name: mention-relay
     always_online: false
 oauth_config:
   scopes:

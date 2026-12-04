@@ -15,5 +15,5 @@
 | Variable | `DEST_CHANNEL` | 転送先チャンネルID |
 | Variable | `NOTIFY_USERS` | 転送時にメンションするユーザーID（カンマ区切り） |
 
-ボットは監視チャンネルと転送先チャンネルの両方に招待しておく（`/invite @メンション転送`）。
+ボットは監視チャンネルと転送先チャンネルの両方に招待しておく（`/invite @mention-relay`）。
 Slackアプリは `slack-app-manifest.yml` から作る。
