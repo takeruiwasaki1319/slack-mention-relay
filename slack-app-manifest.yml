@@ -12,6 +12,11 @@ oauth_config:
       - groups:history
       - chat:write
       - users:read
+    user:
+      - channels:history
+      - groups:history
+      - chat:write
+      - users:read
 settings:
   org_deploy_enabled: false
   socket_mode_enabled: false

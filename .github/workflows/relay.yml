@@ -20,6 +20,7 @@ jobs:
       - uses: actions/checkout@v4
       - run: python3 relay.py
         env:
+          SLACK_USER_TOKEN: ${{ secrets.SLACK_USER_TOKEN }}
           SLACK_BOT_TOKEN: ${{ secrets.SLACK_BOT_TOKEN }}
           WATCH_CHANNELS: ${{ vars.WATCH_CHANNELS }}
           TARGET_USER: ${{ vars.TARGET_USER }}

@@ -5,7 +5,8 @@
 重複は転送先チャンネルに付けたメッセージメタデータで判定するので、状態ファイルは持たない。
 
 環境変数:
-  SLACK_BOT_TOKEN   xoxb- のボットトークン（必須）
+  SLACK_USER_TOKEN  xoxp- のユーザートークン（優先。本人の権限で読み、本人名義で投稿する＝招待不要）
+  SLACK_BOT_TOKEN   xoxb- のボットトークン（ユーザートークンが無いときだけ使う）
   WATCH_CHANNELS    監視するチャンネルIDをカンマ区切り
   TARGET_USER       メンションを拾う相手のユーザーID
   DEST_CHANNEL      転送先チャンネルID
@@ -28,8 +29,9 @@ import urllib.request
 API = "https://slack.com/api/"
 EVENT_TYPE = "mention_relay"
 EXCERPT_MAX = 600
+PERMALINK_RE = re.compile(r"/archives/([CG][A-Z0-9]+)/p(\d{10})(\d{6})")
 
-TOKEN = os.environ.get("SLACK_BOT_TOKEN", "")
+TOKEN = os.environ.get("SLACK_USER_TOKEN") or os.environ.get("SLACK_BOT_TOKEN", "")
 WATCH = [c.strip() for c in os.environ.get("WATCH_CHANNELS", "").split(",") if c.strip()]
 TARGET = os.environ.get("TARGET_USER", "").strip()
 DEST = os.environ.get("DEST_CHANNEL", "").strip()
@@ -121,8 +123,15 @@ def excerpt(text):
 def collect(since):
     oldest_parent = time.time() - THREAD_SCAN_DAYS * 86400
     found = []
+    readable = 0
     for ch in WATCH:
-        for msg in paged("conversations.history", {"channel": ch, "oldest": f"{oldest_parent:.6f}"}):
+        try:
+            history = list(paged("conversations.history", {"channel": ch, "oldest": f"{oldest_parent:.6f}"}))
+        except RuntimeError as e:
+            print(f"skip {ch}: {e}")
+            continue
+        readable += 1
+        for msg in history:
             if msg.get("subtype") in ("channel_join", "channel_leave"):
                 continue
             if float(msg["ts"]) >= since and mentions_target(msg):
@@ -134,6 +143,8 @@ def collect(since):
                         continue
                     if float(rep["ts"]) >= since and mentions_target(rep):
                         found.append((ch, rep))
+    if WATCH and readable == 0:
+        sys.exit("どの監視チャンネルも読めなかった")
     uniq = {(ch, m["ts"]): (ch, m) for ch, m in found}
     return sorted(uniq.values(), key=lambda x: float(x[1]["ts"]))
 
@@ -143,13 +154,14 @@ def already_relayed(since, me):
     oldest = since - 86400
     for msg in paged("conversations.history",
                      {"channel": DEST, "oldest": f"{oldest:.6f}", "include_all_metadata": "true"}):
-        if msg.get("user") != me and msg.get("bot_id") is None:
+        if msg.get("user") != me:
             continue
         meta = msg.get("metadata") or {}
-        if meta.get("event_type") != EVENT_TYPE:
-            continue
-        p = meta.get("event_payload") or {}
-        done.add((p.get("channel"), p.get("ts")))
+        if meta.get("event_type") == EVENT_TYPE:
+            p = meta.get("event_payload") or {}
+            done.add((p.get("channel"), p.get("ts")))
+        for ch, sec, frac in PERMALINK_RE.findall(msg.get("text") or ""):
+            done.add((ch, f"{sec}.{frac}"))
     return done
 
 
