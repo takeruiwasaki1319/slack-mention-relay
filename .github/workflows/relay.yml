@@ -4,6 +4,13 @@ on:
   schedule:
     - cron: "*/10 * * * *"
   workflow_dispatch:
+    inputs:
+      lookback_min:
+        description: 何分前まで見るか
+        default: "180"
+      dry_run:
+        description: "1 なら投稿しない（件数だけ表示）"
+        default: "0"
 
 concurrency:
   group: mention-relay
@@ -26,3 +33,5 @@ jobs:
           TARGET_USER: ${{ vars.TARGET_USER }}
           DEST_CHANNEL: ${{ vars.DEST_CHANNEL }}
           NOTIFY_USERS: ${{ vars.NOTIFY_USERS }}
+          LOOKBACK_MIN: ${{ inputs.lookback_min || '180' }}
+          DRY_RUN: ${{ inputs.dry_run || '0' }}

@@ -189,7 +189,8 @@ def main():
     for ch, msg in todo:
         text = build(ch, msg)
         if DRY_RUN:
-            print("-----\n" + text)
+            # Actionsのログは公開なので本文は出さない。手元実行のときだけ全文表示
+            print(f"would post: {ch} {msg['ts']}" if os.environ.get("CI") else "-----\n" + text)
             continue
         api("chat.postMessage", {
             "channel": DEST,
