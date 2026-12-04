@@ -5,8 +5,9 @@
 重複は転送先チャンネルに付けたメッセージメタデータで判定するので、状態ファイルは持たない。
 
 環境変数:
-  SLACK_USER_TOKEN  xoxp- のユーザートークン（優先。本人の権限で読み、本人名義で投稿する＝招待不要）
-  SLACK_BOT_TOKEN   xoxb- のボットトークン（ユーザートークンが無いときだけ使う）
+  SLACK_USER_TOKEN  xoxp- のユーザートークン。監視チャンネルの読み取りに使う（本人の権限なので監視チャンネルへの招待は不要）
+  SLACK_BOT_TOKEN   xoxb- のボットトークン。転送先への投稿に使う（ボットは転送先チャンネルにだけ招待する）
+                    片方しか無いときは、あるほうで読みも投稿もする
   WATCH_CHANNELS    監視するチャンネルIDをカンマ区切り
   TARGET_USER       メンションを拾う相手のユーザーID
   DEST_CHANNEL      転送先チャンネルID
@@ -31,7 +32,10 @@ EVENT_TYPE = "mention_relay"
 EXCERPT_MAX = 600
 PERMALINK_RE = re.compile(r"/archives/([CG][A-Z0-9]+)/p(\d{10})(\d{6})")
 
-TOKEN = os.environ.get("SLACK_USER_TOKEN") or os.environ.get("SLACK_BOT_TOKEN", "")
+USER_TOKEN = os.environ.get("SLACK_USER_TOKEN", "")
+BOT_TOKEN = os.environ.get("SLACK_BOT_TOKEN", "")
+READ_TOKEN = USER_TOKEN or BOT_TOKEN
+POST_TOKEN = BOT_TOKEN or USER_TOKEN
 WATCH = [c.strip() for c in os.environ.get("WATCH_CHANNELS", "").split(",") if c.strip()]
 TARGET = os.environ.get("TARGET_USER", "").strip()
 DEST = os.environ.get("DEST_CHANNEL", "").strip()
@@ -41,9 +45,9 @@ THREAD_SCAN_DAYS = int(os.environ.get("THREAD_SCAN_DAYS", "14"))
 DRY_RUN = os.environ.get("DRY_RUN") == "1"
 
 
-def api(method, params=None, post=False):
+def api(method, params=None, post=False, token=None):
     params = {k: v for k, v in (params or {}).items() if v is not None}
-    headers = {"Authorization": f"Bearer {TOKEN}"}
+    headers = {"Authorization": f"Bearer {token or READ_TOKEN}"}
     for attempt in range(5):
         if post:
             data = json.dumps(params).encode()
@@ -174,12 +178,12 @@ def build(ch, msg):
 
 
 def main():
-    missing = [k for k, v in {"SLACK_BOT_TOKEN": TOKEN, "WATCH_CHANNELS": WATCH,
+    missing = [k for k, v in {"SLACK_USER_TOKEN or SLACK_BOT_TOKEN": READ_TOKEN, "WATCH_CHANNELS": WATCH,
                               "TARGET_USER": TARGET, "DEST_CHANNEL": DEST}.items() if not v]
     if missing:
         sys.exit("missing env: " + ", ".join(missing))
 
-    me = api("auth.test")["user_id"]
+    me = api("auth.test", token=POST_TOKEN)["user_id"]
     since = time.time() - LOOKBACK_MIN * 60
     candidates = collect(since)
     done = set() if DRY_RUN else already_relayed(since, me)
@@ -199,7 +203,7 @@ def main():
             "unfurl_media": False,
             "metadata": {"event_type": EVENT_TYPE,
                          "event_payload": {"channel": ch, "ts": msg["ts"]}},
-        }, post=True)
+        }, post=True, token=POST_TOKEN)
         time.sleep(1.2)
     print(f"posted={0 if DRY_RUN else len(todo)}")
 

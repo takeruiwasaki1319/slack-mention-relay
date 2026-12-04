@@ -9,11 +9,12 @@
 ## 設定
 | 種類 | 名前 | 中身 |
 |---|---|---|
-| Secret | `SLACK_USER_TOKEN` | `xoxp-…`（本人の権限で読み・本人名義で投稿。チャンネルへの招待不要） |
+| Secret | `SLACK_USER_TOKEN` | `xoxp-…`（監視チャンネルを本人の権限で読む。監視チャンネルへの招待不要） |
+| Secret | `SLACK_BOT_TOKEN` | `xoxb-…`（転送先にボット名義で投稿する） |
 | Variable | `WATCH_CHANNELS` | 監視チャンネルID（カンマ区切り） |
 | Variable | `TARGET_USER` | メンションを拾う相手のユーザーID |
 | Variable | `DEST_CHANNEL` | 転送先チャンネルID |
 | Variable | `NOTIFY_USERS` | 転送時にメンションするユーザーID（カンマ区切り） |
 
-ユーザートークンで動かすので、どのチャンネルにもボットを招待しない（招待するとチャンネルに表示が出る）。
+ボットは転送先チャンネルにだけ招待する。監視チャンネルには招待しない（招待するとチャンネルに表示が出る）。
 Slackアプリは `slack-app-manifest.yml` から作る。
