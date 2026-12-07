@@ -43,6 +43,7 @@ NOTIFY = [u.strip() for u in os.environ.get("NOTIFY_USERS", "").split(",") if u.
 LOOKBACK_MIN = int(os.environ.get("LOOKBACK_MIN", "2880"))
 THREAD_SCAN_DAYS = int(os.environ.get("THREAD_SCAN_DAYS", "14"))
 DRY_RUN = os.environ.get("DRY_RUN") == "1"
+ONLY = os.environ.get("ONLY", "").strip()  # "チャンネルID:ts" を渡すと、その1件だけを転送済みでも出し直す（テスト用）
 
 
 def api(method, params=None, post=False, token=None):
@@ -248,13 +249,15 @@ def main():
     candidates = collect(since)
     done = set() if DRY_RUN else already_relayed(since, me)
     todo = [(ch, m) for ch, m in candidates if (ch, m["ts"]) not in done]
+    if ONLY:
+        todo = [(ch, m) for ch, m in candidates if f"{ch}:{m['ts']}" == ONLY]
     print(f"candidates={len(candidates)} already={len(candidates) - len(todo)} new={len(todo)}")
 
     for ch, msg in todo:
         parent, body = build(ch, msg)
         if DRY_RUN:
             # Actionsのログは公開なので本文は出さない。手元実行のときだけ全文表示
-            print(f"would post: {ch} {msg['ts']}" if os.environ.get("CI")
+            print(f"would post: {ch} {msg['ts']} files={len(msg.get('files') or [])} chars={len(msg.get('text') or '')}" if os.environ.get("CI")
                   else f"-----\n{parent}\n  └ スレッド:\n" + "\n  └ 続き:\n".join(body))
             continue
         # 親はメンションと行き先だけの短い1件、本文はそのスレッドに入れる

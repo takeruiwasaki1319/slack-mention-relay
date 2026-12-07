@@ -11,6 +11,9 @@ on:
       dry_run:
         description: "1 なら投稿しない（件数だけ表示）"
         default: "0"
+      only:
+        description: "テスト用。チャンネルID:ts の1件だけを出し直す"
+        default: ""
 
 concurrency:
   group: mention-relay
@@ -35,3 +38,4 @@ jobs:
           NOTIFY_USERS: ${{ vars.NOTIFY_USERS }}
           LOOKBACK_MIN: ${{ inputs.lookback_min || '2880' }}
           DRY_RUN: ${{ inputs.dry_run || '0' }}
+          ONLY: ${{ inputs.only || '' }}
