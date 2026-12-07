@@ -29,7 +29,7 @@ import urllib.request
 
 API = "https://slack.com/api/"
 EVENT_TYPE = "mention_relay"
-EXCERPT_MAX = 3000
+EXCERPT_MAX = 3500  # 1投稿あたりの文字数。超えたらスレッド内で分けて全文を入れる
 PERMALINK_RE = re.compile(r"/archives/([CG][A-Z0-9]+)/p(\d{10})(\d{6})")
 
 USER_TOKEN = os.environ.get("SLACK_USER_TOKEN", "")
@@ -117,18 +117,62 @@ def defuse(text):
     return text
 
 
-def body_text(text):
-    """スレッドに入れる本文。メンションだけ無効化して、元の書式はそのまま残す。"""
-    text = defuse(text).strip()
-    if len(text) > EXCERPT_MAX:
-        text = text[:EXCERPT_MAX]
-        # リンク記法 <url|文字> の途中で切れたら、そのリンクの手前まで戻す
-        if text.rfind("<") > text.rfind(">"):
-            text = text[:text.rfind("<")]
-        if text.count("```") % 2:
-            text += "\n```"
-        text = text.rstrip() + "\n…（続きは元の投稿で）"
-    return text or "（本文なし）"
+def body_chunks(text):
+    """スレッドに入れる本文を全文で返す。転送先の人が元チャンネルを開けないことがあるので切らない。
+    メンションだけ無効化して元の書式は残し、長いときは行の切れ目で複数の投稿に分ける。"""
+    text = defuse(text).strip() or "（本文なし）"
+    lines = []
+    for line in text.split("\n"):  # 1行だけで長すぎるときは強制的に切る
+        while len(line) > EXCERPT_MAX:
+            lines.append(line[:EXCERPT_MAX])
+            line = line[EXCERPT_MAX:]
+        lines.append(line)
+    chunks, cur = [], []
+    for line in lines:
+        if cur and sum(len(x) + 1 for x in cur) + len(line) > EXCERPT_MAX:
+            chunks.append(cur)
+            cur = []
+        cur.append(line)
+    chunks.append(cur)
+    # コードブロックが投稿をまたいだら、それぞれの投稿で閉じて開き直す
+    out, inside = [], False
+    for c in chunks:
+        body = "\n".join(c)
+        head = "```\n" if inside else ""
+        if body.count("```") % 2:
+            inside = not inside
+        out.append(head + body + ("\n```" if inside else ""))
+    return out
+
+
+def relay_files(msg, thread_ts):
+    """元の投稿の画像・ファイルを転送先スレッドに上げ直す。
+    読みはユーザートークン（files:read）、上げるのはボット（files:write）。権限がなければファイル名だけ書く。"""
+    failed = []
+    for f in msg.get("files") or []:
+        name = f.get("name") or f.get("title") or "file"
+        url = f.get("url_private_download") or f.get("url_private")
+        try:
+            if not url or (f.get("size") or 0) > 100 * 1024 * 1024:
+                raise RuntimeError("too large or no url")
+            req = urllib.request.Request(url, headers={"Authorization": f"Bearer {READ_TOKEN}"})
+            with urllib.request.urlopen(req, timeout=60) as r:
+                data = r.read()
+                if "text/html" in (r.headers.get("Content-Type") or ""):
+                    raise RuntimeError("no files:read")
+            up = api("files.getUploadURLExternal", {"filename": name, "length": len(data)}, token=POST_TOKEN)
+            urllib.request.urlopen(urllib.request.Request(up["upload_url"], data=data, method="POST"), timeout=120).read()
+            api("files.completeUploadExternal", {
+                "files": [{"id": up["file_id"], "title": f.get("title") or name}],
+                "channel_id": DEST, "thread_ts": thread_ts}, post=True, token=POST_TOKEN)
+        except Exception as e:  # noqa: BLE001  ファイルが上げられなくても本文の転送は止めない
+            print(f"file skip: {type(e).__name__} {str(e)[:80]}")
+            failed.append(name)
+        time.sleep(1.2)
+    if failed:
+        api("chat.postMessage", {"channel": DEST, "thread_ts": thread_ts,
+                                 "text": "📎 添付ファイル（転送できなかったもの）: " + "、".join(failed)},
+            post=True, token=POST_TOKEN)
 
 
 def collect(since):
@@ -182,7 +226,10 @@ def build(ch, msg):
     where = f"<#{ch}>" + ("（スレッド）" if msg.get("thread_ts") and msg["thread_ts"] != msg["ts"] else "")
     parent = (f"{head} *{user_name(TARGET)}さんへのメンション*\n"
               f"{where} ｜ {author_of(msg)} ｜ <{link}|元の投稿を開く>")
-    return parent, body_text(msg.get("text") or "")
+    n = len(msg.get("files") or [])
+    if n:
+        parent += f" ｜ 📎添付{n}件"
+    return parent, body_chunks(msg.get("text") or "")
 
 
 def main():
@@ -203,7 +250,7 @@ def main():
         if DRY_RUN:
             # Actionsのログは公開なので本文は出さない。手元実行のときだけ全文表示
             print(f"would post: {ch} {msg['ts']}" if os.environ.get("CI")
-                  else f"-----\n{parent}\n  └ スレッド:\n{body}")
+                  else f"-----\n{parent}\n  └ スレッド:\n" + "\n  └ 続き:\n".join(body))
             continue
         # 親はメンションと行き先だけの短い1件、本文はそのスレッドに入れる
         res = api("chat.postMessage", {
@@ -215,14 +262,16 @@ def main():
                          "event_payload": {"channel": ch, "ts": msg["ts"]}},
         }, post=True, token=POST_TOKEN)
         time.sleep(1.2)
-        api("chat.postMessage", {
-            "channel": DEST,
-            "thread_ts": res["ts"],
-            "text": body,
-            "unfurl_links": False,
-            "unfurl_media": False,
-        }, post=True, token=POST_TOKEN)
-        time.sleep(1.2)
+        for chunk in body:
+            api("chat.postMessage", {
+                "channel": DEST,
+                "thread_ts": res["ts"],
+                "text": chunk,
+                "unfurl_links": False,
+                "unfurl_media": False,
+            }, post=True, token=POST_TOKEN)
+            time.sleep(1.2)
+        relay_files(msg, res["ts"])
     print(f"posted={0 if DRY_RUN else len(todo)}")
 
 
