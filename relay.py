@@ -12,7 +12,7 @@
   TARGET_USER       メンションを拾う相手のユーザーID
   DEST_CHANNEL      転送先チャンネルID
   NOTIFY_USERS      転送時にメンションするユーザーIDをカンマ区切り
-  LOOKBACK_MIN      何分前までの投稿を拾うか（既定 180）
+  LOOKBACK_MIN      何分前までの投稿を拾うか（既定 2880＝2日。GitHubの定期実行は数時間あくことがあるので長めに）
   THREAD_SCAN_DAYS  親投稿が何日前までのスレッドの返信を拾うか（既定 14）
   DRY_RUN           1 なら投稿せず内容を表示するだけ（ローカル確認用）
 
@@ -40,7 +40,7 @@ WATCH = [c.strip() for c in os.environ.get("WATCH_CHANNELS", "").split(",") if c
 TARGET = os.environ.get("TARGET_USER", "").strip()
 DEST = os.environ.get("DEST_CHANNEL", "").strip()
 NOTIFY = [u.strip() for u in os.environ.get("NOTIFY_USERS", "").split(",") if u.strip()]
-LOOKBACK_MIN = int(os.environ.get("LOOKBACK_MIN", "180"))
+LOOKBACK_MIN = int(os.environ.get("LOOKBACK_MIN", "2880"))
 THREAD_SCAN_DAYS = int(os.environ.get("THREAD_SCAN_DAYS", "14"))
 DRY_RUN = os.environ.get("DRY_RUN") == "1"
 
