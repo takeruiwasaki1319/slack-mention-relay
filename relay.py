@@ -29,7 +29,7 @@ import urllib.request
 
 API = "https://slack.com/api/"
 EVENT_TYPE = "mention_relay"
-EXCERPT_MAX = 600
+EXCERPT_MAX = 3000
 PERMALINK_RE = re.compile(r"/archives/([CG][A-Z0-9]+)/p(\d{10})(\d{6})")
 
 USER_TOKEN = os.environ.get("SLACK_USER_TOKEN", "")
@@ -117,16 +117,18 @@ def defuse(text):
     return text
 
 
-def excerpt(text):
-    # 引用の中にコードブロックがあると表示が崩れるので枠だけ外す
-    text = defuse(text).replace("```", "").strip()
+def body_text(text):
+    """スレッドに入れる本文。メンションだけ無効化して、元の書式はそのまま残す。"""
+    text = defuse(text).strip()
     if len(text) > EXCERPT_MAX:
         text = text[:EXCERPT_MAX]
         # リンク記法 <url|文字> の途中で切れたら、そのリンクの手前まで戻す
         if text.rfind("<") > text.rfind(">"):
             text = text[:text.rfind("<")]
-        text = text.rstrip() + "…"
-    return "\n".join("> " + line if line.strip() else ">" for line in text.splitlines())
+        if text.count("```") % 2:
+            text += "\n```"
+        text = text.rstrip() + "\n…（続きは元の投稿で）"
+    return text or "（本文なし）"
 
 
 def collect(since):
@@ -178,8 +180,9 @@ def build(ch, msg):
     link = api("chat.getPermalink", {"channel": ch, "message_ts": msg["ts"]})["permalink"]
     head = " ".join(f"<@{u}>" for u in NOTIFY)
     where = f"<#{ch}>" + ("（スレッド）" if msg.get("thread_ts") and msg["thread_ts"] != msg["ts"] else "")
-    return (f"{head}\n*{user_name(TARGET)}さんへのメンション* ｜ {where} ｜ {author_of(msg)}\n"
-            f"{excerpt(msg.get('text') or '')}\n<{link}|元の投稿を開く>")
+    parent = (f"{head} *{user_name(TARGET)}さんへのメンション*\n"
+              f"{where} ｜ {author_of(msg)} ｜ <{link}|元の投稿を開く>")
+    return parent, body_text(msg.get("text") or "")
 
 
 def main():
@@ -196,18 +199,28 @@ def main():
     print(f"candidates={len(candidates)} already={len(candidates) - len(todo)} new={len(todo)}")
 
     for ch, msg in todo:
-        text = build(ch, msg)
+        parent, body = build(ch, msg)
         if DRY_RUN:
             # Actionsのログは公開なので本文は出さない。手元実行のときだけ全文表示
-            print(f"would post: {ch} {msg['ts']}" if os.environ.get("CI") else "-----\n" + text)
+            print(f"would post: {ch} {msg['ts']}" if os.environ.get("CI")
+                  else f"-----\n{parent}\n  └ スレッド:\n{body}")
             continue
-        api("chat.postMessage", {
+        # 親はメンションと行き先だけの短い1件、本文はそのスレッドに入れる
+        res = api("chat.postMessage", {
             "channel": DEST,
-            "text": text,
+            "text": parent,
             "unfurl_links": False,
             "unfurl_media": False,
             "metadata": {"event_type": EVENT_TYPE,
                          "event_payload": {"channel": ch, "ts": msg["ts"]}},
+        }, post=True, token=POST_TOKEN)
+        time.sleep(1.2)
+        api("chat.postMessage", {
+            "channel": DEST,
+            "thread_ts": res["ts"],
+            "text": body,
+            "unfurl_links": False,
+            "unfurl_media": False,
         }, post=True, token=POST_TOKEN)
         time.sleep(1.2)
     print(f"posted={0 if DRY_RUN else len(todo)}")
