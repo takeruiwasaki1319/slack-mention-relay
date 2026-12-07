@@ -59,6 +59,7 @@ def api(method, params=None, post=False, token=None):
         try:
             with urllib.request.urlopen(req, timeout=30) as r:
                 body = json.loads(r.read().decode())
+                body["_scopes"] = r.headers.get("x-oauth-scopes") or ""
         except urllib.error.HTTPError as e:
             if e.code == 429:
                 time.sleep(int(e.headers.get("Retry-After", "5")) + 1)
@@ -238,7 +239,11 @@ def main():
     if missing:
         sys.exit("missing env: " + ", ".join(missing))
 
-    me = api("auth.test", token=POST_TOKEN)["user_id"]
+    auth = api("auth.test", token=POST_TOKEN)
+    me = auth["user_id"]
+    read_scopes = api("auth.test")["_scopes"]
+    # ファイル転送に要る権限があるかだけ出す（トークンそのものは出さない）
+    print(f"files:read={'files:read' in read_scopes} files:write={'files:write' in auth['_scopes']}")
     since = time.time() - LOOKBACK_MIN * 60
     candidates = collect(since)
     done = set() if DRY_RUN else already_relayed(since, me)
