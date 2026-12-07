@@ -1,3 +1,6 @@
+> **2026-12-07〜 本番は Apps Script 版（apps_script/Code.gs）**。iwasaki@trusthub.jp の Apps Script「mention-relay メンション転送」が5分おきに動く（Macのスリープ・GitHubの間引きと無関係）。
+> GitHub Actions は手動実行（workflow_dispatch）だけ残し、定期実行と Mac の launchd は止めた。両方動かすと二重投稿の恐れがあるので、同時に動かさないこと。
+
 # slack-mention-relay
 
 監視チャンネルで特定ユーザーへのメンション（スレッド返信を含む）を拾い、転送先チャンネルに通知先ユーザーへのメンション付きで流す。
